@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tauri 2.0 测试应用</title>
+  <!-- 添加文件管理器样式 -->
+    <!-- 添加 xterm.js 的 CSS 样式 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+  <script type="module" crossorigin src="/assets/index-DwnAo1ZH.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-wgPjTRpF.css">
+</head>
+
+<body>
+
+ <div class="container">
+ <!-- 上半部分：系统监视、终端、进程列表 -->
+ <div class="top-section">
+ <div class="left-panel">
+            <button class="settings-btn" id="settings-btn" title="设置">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"></path>
+                </svg>
+            </button>
+            <div class="panel-header-row">
+                <h1>系统监视</h1>
+            </div>
+
+            <div class="system-monitor">
+                <div class="monitor-item monitor-item--with-chart">
+                    <div class="monitor-label">CPU 使用率</div>
+                    <div class="monitor-value" id="cpu-usage">0%</div>
+                    <div class="monitor-mini-chart">
+                        <canvas id="cpu-chart"></canvas>
+                    </div>
+                </div>
+
+                <div class="monitor-item monitor-item--with-chart">
+                    <div class="monitor-label">内存使用</div>
+                    <div class="monitor-value" id="memory-usage">0 MB / 0 MB</div>
+                    <div class="monitor-mini-chart">
+                        <canvas id="memory-chart"></canvas>
+                    </div>
+                </div>
+
+<div class="monitor-item monitor-item--clickable" id="disk-monitor-item">
+ <div class="monitor-label">磁盘使用</div>
+ <div class="monitor-value" id="disk-usage">0 GB / 0 GB</div>
+ <div class="monitor-hint">点击查看详情</div>
+ </div>
+ </div>
+
+ </div>
+
+ <div class="right-panel">
+ <div class="panel-header">
+
+ <!-- 终端标签栏将由JavaScript动态添加到这里 -->
+ </div>
+ <!-- xterm 专用容器，createTerminal 将挂载到此处 -->
+ <div id="xterm-container"></div>
+ </div>
+
+ <!-- 进程监视面板（右侧） -->
+ <div class="process-panel">
+ <div class="process-list-container">
+ <div class="process-list-header">
+ <div class="process-title">进程列表</div>
+ <div class="process-status" id="process-list-status">-</div>
+ </div>
+
+ <div class="process-table">
+ <div class="process-row process-row--head">
+ <div class="process-col process-col--pid">PID</div>
+ <div class="process-col process-col--name">名称</div>
+ <div class="process-col process-col--cpu">CPU</div>
+ <div class="process-col process-col--mem">内存</div>
+ </div>
+ <div id="process-list-body" class="process-list-body"></div>
+ </div>
+ </div>
+ </div>
+ </div>
+
+ <!-- 下半部分：文件浏览器 -->
+ <div class="bottom-section">
+ <!-- 文件浏览器将由JavaScript动态添加到这里 -->
+ </div>
+ </div>
+
+<!-- Tauri 2.0 逻辑脚本 -->
+
+ <!-- 设置对话框 -->
+ <div class="modal-overlay" id="settings-overlay"></div>
+ <div class="modal" id="settings-modal">
+ <div class="modal-header">
+ <h2>设置</h2>
+ <button class="modal-close" id="settings-close">&times;</button>
+ </div>
+ <div class="modal-body">
+        <!-- 终端设置 -->
+        <div class="settings-section">
+            <div class="settings-section-title">终端</div>
+            <div class="settings-group">
+                <label class="settings-label">终端字体</label>
+                <select class="settings-select" id="setting-font-family">
+                    <option value="'SF Mono', monospace">SF Mono</option>
+                    <option value="'Fira Code', monospace">Fira Code</option>
+                    <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+                    <option value="'Cascadia Code', monospace">Cascadia Code</option>
+                    <option value="Consolas, monospace">Consolas</option>
+                    <option value="'Courier New', monospace">Courier New</option>
+                </select>
+            </div>
+
+            <div class="settings-group">
+                <label class="settings-label">终端字号</label>
+                <select class="settings-select" id="setting-font-size">
+                    <option value="12">12px</option>
+                    <option value="14" selected>14px</option>
+                    <option value="16">16px</option>
+                    <option value="18">18px</option>
+                    <option value="20">20px</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- 外观设置 -->
+        <div class="settings-section">
+            <div class="settings-section-title">外观</div>
+            <div class="settings-group">
+                <label class="settings-label">界面字体</label>
+                <select class="settings-select" id="setting-ui-font">
+                    <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                    <option value="-apple-system, sans-serif">Apple System</option>
+                    <option value="'Noto Sans', sans-serif">Noto Sans</option>
+                    <option value="Arial, sans-serif">Arial</option>
+                </select>
+            </div>
+
+            <div class="settings-group">
+                <label class="settings-label">主题色</label>
+                <div class="color-picker">
+                    <input type="color" id="setting-accent-color" value="#ffc131" class="color-input">
+                    <span class="color-value" id="color-value">#ffc131</span>
+                </div>
+            </div>
+        </div>
+
+ <!-- 性能设置 -->
+ <div class="settings-section">
+ <div class="settings-section-title">性能</div>
+ <div class="settings-group">
+ <label class="settings-label">进程列表刷新间隔</label>
+ <select class="settings-select" id="setting-refresh-interval">
+ <option value="1000">1 秒</option>
+ <option value="3000" selected>3 秒</option>
+ <option value="5000">5 秒</option>
+ <option value="10000">10 秒</option>
+ </select>
+ </div>
+
+ <div class="settings-group">
+ <label class="settings-label">显示进程数量</label>
+ <select class="settings-select" id="setting-process-limit">
+ <option value="15">15 个</option>
+ <option value="25" selected>25 个</option>
+ <option value="50">50 个</option>
+ <option value="100">100 个</option>
+ </select>
+ </div>
+
+ <div class="settings-group">
+ <label class="settings-label">系统监视刷新间隔</label>
+ <select class="settings-select" id="setting-sys-monitor-interval">
+ <option value="1000">1 秒</option>
+ <option value="3000">3 秒</option>
+ <option value="5000" selected>5 秒</option>
+ <option value="10000">10 秒</option>
+ </select>
+ </div>
+ </div>
+
+ <!-- 文件浏览器设置 -->
+ <div class="settings-section">
+ <div class="settings-section-title">文件浏览器</div>
+ <div class="settings-group">
+ <label class="settings-label">文件名字体</label>
+ <select class="settings-select" id="setting-file-font-family">
+ <option value="'SF Mono', monospace">SF Mono</option>
+ <option value="'Fira Code', monospace">Fira Code</option>
+ <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+ <option value="'Cascadia Code', monospace">Cascadia Code</option>
+ <option value="Consolas, monospace">Consolas</option>
+ <option value="'Courier New', monospace">Courier New</option>
+ </select>
+ </div>
+
+ <div class="settings-group">
+ <label class="settings-label">文件名字号</label>
+ <select class="settings-select" id="setting-file-font-size">
+ <option value="11">11px</option>
+ <option value="12">12px</option>
+ <option value="13" selected>13px</option>
+ <option value="14">14px</option>
+ <option value="16">16px</option>
+ <option value="18">18px</option>
+ </select>
+ </div>
+ </div>
+ </div>
+ <div class="modal-footer">
+ <button class="btn btn--secondary" id="settings-reset">恢复默认</button>
+ <button class="btn btn--primary" id="settings-save">保存设置</button>
+ </div>
+ </div>
+
+</body>
+
+</html>

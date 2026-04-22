@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tauri 2.0 测试应用</title>
+  <link rel="stylesheet" href="/src/style.css">
+  <!-- 添加文件管理器样式 -->
+  <link rel="stylesheet" href="/src/fileManager/fileManager.css">
+    <!-- 添加 xterm.js 的 CSS 样式 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+</head>
+
+<body>
+
+ <div class="container">
+ <!-- 上半部分：系统监视、终端、进程列表 -->
+ <div class="top-section">
+ <div class="left-panel">
+            <button class="settings-btn" id="settings-btn" title="设置">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"></path>
+                </svg>
+            </button>
+            <div class="panel-header-row">
+                <h1>系统监视</h1>
+            </div>
+
+            <div class="system-monitor">
+                <div class="monitor-item monitor-item--with-chart">
+                    <div class="monitor-label">CPU 使用率</div>
+                    <div class="monitor-value" id="cpu-usage">0%</div>
+                    <div class="monitor-mini-chart">
+                        <canvas id="cpu-chart"></canvas>
+                    </div>
+                </div>
+
+                <div class="monitor-item monitor-item--with-chart">
+                    <div class="monitor-label">内存使用</div>
+                    <div class="monitor-value" id="memory-usage">0 MB / 0 MB</div>
+                    <div class="monitor-mini-chart">
+                        <canvas id="memory-chart"></canvas>
+                    </div>
+                </div>
+
+<div class="monitor-item monitor-item--clickable" id="disk-monitor-item">
+ <div class="monitor-label">磁盘使用</div>
+ <div class="monitor-value" id="disk-usage">0 GB / 0 GB</div>
+ <div class="monitor-hint">点击查看详情</div>
+ </div>
+ </div>
+
+ </div>
+
+ <div class="right-panel">
+ <div class="panel-header">
+
+ <!-- 终端标签栏将由JavaScript动态添加到这里 -->
+ </div>
+ <!-- xterm 专用容器，createTerminal 将挂载到此处 -->
+ <div id="xterm-container"></div>
+ </div>
+
+ <!-- 进程监视面板（右侧） -->
+ <div class="process-panel">
+ <div class="process-list-container">
+ <div class="process-list-header">
+ <div class="process-title">进程列表</div>
+ <div class="process-status" id="process-list-status">-</div>
+ </div>
+
+ <div class="process-table">
+ <div class="process-row process-row--head">
+ <div class="process-col process-col--pid">PID</div>
+ <div class="process-col process-col--name">名称</div>
+ <div class="process-col process-col--cpu">CPU</div>
+ <div class="process-col process-col--mem">内存</div>
+ </div>
+ <div id="process-list-body" class="process-list-body"></div>
+ </div>
+ </div>
+ </div>
+ </div>
+
+ <!-- 下半部分：文件浏览器 -->
+ <div class="bottom-section">
+ <!-- 文件浏览器将由JavaScript动态添加到这里 -->
+ </div>
+ </div>
+
+<!-- Tauri 2.0 逻辑脚本 -->
+<script type="module">
+import './src/style.css';
+import { invoke } from '@tauri-apps/api/core';
+import { fileManager } from './src/fileManager/index.js';
+import TerminalManager from './src/terminalManager.js';
+import { systemCharts } from './src/charts.js';
+import { processList } from './src/processList.js';
+import { settings } from './src/settings.js';
+import { processManager } from './src/processManager.js';
+import { filesystemManager } from './src/filesystemManager.js';
+// 获取 DOM 元素
+
+const nameInput = document.getElementById('name-input');
+const resultArea = document.getElementById('result-area');
+const cpuUsage = document.getElementById('cpu-usage');
+const memoryUsage = document.getElementById('memory-usage');
+const diskUsage = document.getElementById('disk-usage');
+const leftPanel = document.querySelector('.left-panel');
+
+// 初始化设置
+settings.bindUI();
+settings.apply();
+
+systemCharts.initCharts();
+// 初始化文件管理器
+fileManager.init();
+// 自动显示文件管理器并加载目录
+setTimeout(() => {
+ fileManager.show();
+ console.log('文件管理器已初始化，当前路径:', fileManager.currentPath);
+}, 200);
+// 初始化进程列表（使用设置中的值）
+processList.init({ intervalMs: parseInt(settings.get('refreshInterval')), limit: parseInt(settings.get('processLimit')) });
+
+// 初始化进程管理器弹窗
+processManager.init();
+
+// 初始化文件系统管理器弹窗
+filesystemManager.init();
+
+// 磁盘监控点击事件
+document.getElementById('disk-monitor-item').addEventListener('click', () => {
+ filesystemManager.show();
+});
+
+// 创建终端管理器（传入容器和文件管理器实例）
+const terminalContainer = document.getElementById('xterm-container');
+ const terminalManager = new TerminalManager(terminalContainer, fileManager);
+ terminalManager.init();
+ // 设置文件管理器和终端管理器之间的引用
+
+ fileManager.setTerminalManager(terminalManager);
+ // 当文件管理器路径变化时，通知终端管理器同步
+fileManager.setOnPathChange((path) => {
+    terminalManager.onFileManagerPathChange(path);
+});
+
+// 应用终端设置
+settings.applyToTerminal(terminalManager);
+
+// 快捷键处理
+const topSection = document.querySelector('.top-section');
+const bottomSection = document.querySelector('.bottom-section');
+const rightPanel = document.querySelector('.right-panel');
+const processPanel = document.querySelector('.process-panel');
+
+document.addEventListener('keydown', function (event) {
+ if (event.key === 'F11') {
+ // F11: 文件浏览器占满主界面
+ event.preventDefault();
+
+ // 如果当前是F12终端全屏模式，先退出F12状态
+ if (rightPanel.classList.contains('fullscreen-mode')) {
+ rightPanel.classList.remove('fullscreen-mode');
+ leftPanel.classList.remove('hidden');
+ processPanel.classList.remove('hidden');
+ bottomSection.classList.remove('hidden');
+ }
+
+ bottomSection.classList.toggle('fullscreen-mode');
+ topSection.classList.toggle('hidden');
+
+ // 先确保文件管理器显示（show()内部会调用loadDirectory）
+ fileManager.show();
+ }
+ else if (event.key === 'F12') {
+ // F12: 终端占满主界面
+ event.preventDefault();
+
+ // 如果当前是F11文件浏览器全屏模式，先退出F11状态
+ if (bottomSection.classList.contains('fullscreen-mode')) {
+ bottomSection.classList.remove('fullscreen-mode');
+ topSection.classList.remove('hidden');
+ }
+
+ // 切换终端全屏状态
+ rightPanel.classList.toggle('fullscreen-mode');
+ leftPanel.classList.toggle('hidden');
+ processPanel.classList.toggle('hidden');
+ bottomSection.classList.toggle('hidden');
+ // 调整终端尺寸
+ setTimeout(() => {
+ terminalManager.terminals.forEach((info, id) => {
+ if (info.term && info.fit) {
+ info.fit.fit();
+ }
+ });
+ }, 100);
+ }
+});
+
+// 点击进程列表容器打开进程管理器
+const processListContainer = document.querySelector('.process-list-container');
+if (processListContainer) {
+    processListContainer.addEventListener('click', (e) => {
+        // 避免点击进程行时触发
+        if (e.target.closest('.process-row')) return;
+        processManager.show();
+    });
+    
+    // 添加提示
+    processListContainer.title = '点击打开进程管理器';
+}
+
+
+// 系统监视更新
+        async function updateSystemStats() {
+            try {
+                const stats = await invoke('get_system_stats');
+                if (stats) {
+                    // 更新文本显示
+                    cpuUsage.textContent = `${stats.cpu}%`;
+                    memoryUsage.textContent = `${stats.memory.used} MB / ${stats.memory.total} MB`;
+                    diskUsage.textContent = `${stats.disk.used} GB / ${stats.disk.total} GB`;
+
+                    // 计算内存使用率百分比
+                    const memoryUsagePercent = (stats.memory.used / stats.memory.total) * 100;
+
+                    // 更新图表
+                    systemCharts.updateCharts(stats.cpu, memoryUsagePercent);
+                }
+            } catch (error) {
+                console.error('获取系统信息失败:', error);
+            }
+        }
+        
+        // 使用 settings 模块管理刷新间隔
+        settings.setSysMonitorCallback(updateSystemStats);
+        settings.triggerSysMonitorUpdate(); // 立即执行一次
+
+        if (window.__TAURI_INTERNALS__) {
+            console.log("检测到 Tauri 环境");
+        } else {
+            console.warn("未检测到 Tauri 环境，API 调用可能会失败。");
+        }
+
+ // 设置对话框
+ const settingsBtn = document.getElementById('settings-btn');
+ const settingsModal = document.getElementById('settings-modal');
+ const settingsOverlay = document.getElementById('settings-overlay');
+ const settingsClose = document.getElementById('settings-close');
+
+ settingsBtn.addEventListener('click', () => {
+ settingsModal.classList.add('modal--visible');
+ settingsOverlay.classList.add('modal--visible');
+ });
+
+ settingsClose.addEventListener('click', () => {
+ settingsModal.classList.remove('modal--visible');
+ settingsOverlay.classList.remove('modal--visible');
+ });
+
+ settingsOverlay.addEventListener('click', () => {
+ settingsModal.classList.remove('modal--visible');
+ settingsOverlay.classList.remove('modal--visible');
+ });
+
+        // 保存设置
+        document.getElementById('settings-save').addEventListener('click', () => {
+            settings.saveAndApply(terminalManager);
+            settingsModal.classList.remove('modal--visible');
+            settingsOverlay.classList.remove('modal--visible');
+        });
+
+        // 恢复默认
+        document.getElementById('settings-reset').addEventListener('click', () => {
+            settings.reset();
+            settings.bindUI();
+            settings.saveAndApply(terminalManager);
+            settingsModal.classList.remove('modal--visible');
+            settingsOverlay.classList.remove('modal--visible');
+        });
+ </script>
+
+ <!-- 设置对话框 -->
+ <div class="modal-overlay" id="settings-overlay"></div>
+ <div class="modal" id="settings-modal">
+ <div class="modal-header">
+ <h2>设置</h2>
+ <button class="modal-close" id="settings-close">&times;</button>
+ </div>
+ <div class="modal-body">
+        <!-- 终端设置 -->
+        <div class="settings-section">
+            <div class="settings-section-title">终端</div>
+            <div class="settings-group">
+                <label class="settings-label">终端字体</label>
+                <select class="settings-select" id="setting-font-family">
+                    <option value="'SF Mono', monospace">SF Mono</option>
+                    <option value="'Fira Code', monospace">Fira Code</option>
+                    <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+                    <option value="'Cascadia Code', monospace">Cascadia Code</option>
+                    <option value="Consolas, monospace">Consolas</option>
+                    <option value="'Courier New', monospace">Courier New</option>
+                </select>
+            </div>
+
+            <div class="settings-group">
+                <label class="settings-label">终端字号</label>
+                <select class="settings-select" id="setting-font-size">
+                    <option value="12">12px</option>
+                    <option value="14" selected>14px</option>
+                    <option value="16">16px</option>
+                    <option value="18">18px</option>
+                    <option value="20">20px</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- 外观设置 -->
+        <div class="settings-section">
+            <div class="settings-section-title">外观</div>
+            <div class="settings-group">
+                <label class="settings-label">界面字体</label>
+                <select class="settings-select" id="setting-ui-font">
+                    <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                    <option value="-apple-system, sans-serif">Apple System</option>
+                    <option value="'Noto Sans', sans-serif">Noto Sans</option>
+                    <option value="Arial, sans-serif">Arial</option>
+                </select>
+            </div>
+
+            <div class="settings-group">
+                <label class="settings-label">主题色</label>
+                <div class="color-picker">
+                    <input type="color" id="setting-accent-color" value="#ffc131" class="color-input">
+                    <span class="color-value" id="color-value">#ffc131</span>
+                </div>
+            </div>
+        </div>
+
+ <!-- 性能设置 -->
+ <div class="settings-section">
+ <div class="settings-section-title">性能</div>
+ <div class="settings-group">
+ <label class="settings-label">进程列表刷新间隔</label>
+ <select class="settings-select" id="setting-refresh-interval">
+ <option value="1000">1 秒</option>
+ <option value="3000" selected>3 秒</option>
+ <option value="5000">5 秒</option>
+ <option value="10000">10 秒</option>
+ </select>
+ </div>
+
+ <div class="settings-group">
+ <label class="settings-label">显示进程数量</label>
+ <select class="settings-select" id="setting-process-limit">
+ <option value="15">15 个</option>
+ <option value="25" selected>25 个</option>
+ <option value="50">50 个</option>
+ <option value="100">100 个</option>
+ </select>
+ </div>
+
+ <div class="settings-group">
+ <label class="settings-label">系统监视刷新间隔</label>
+ <select class="settings-select" id="setting-sys-monitor-interval">
+ <option value="1000">1 秒</option>
+ <option value="3000">3 秒</option>
+ <option value="5000" selected>5 秒</option>
+ <option value="10000">10 秒</option>
+ </select>
+ </div>
+ </div>
+
+ <!-- 文件浏览器设置 -->
+ <div class="settings-section">
+ <div class="settings-section-title">文件浏览器</div>
+ <div class="settings-group">
+ <label class="settings-label">文件名字体</label>
+ <select class="settings-select" id="setting-file-font-family">
+ <option value="'SF Mono', monospace">SF Mono</option>
+ <option value="'Fira Code', monospace">Fira Code</option>
+ <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+ <option value="'Cascadia Code', monospace">Cascadia Code</option>
+ <option value="Consolas, monospace">Consolas</option>
+ <option value="'Courier New', monospace">Courier New</option>
+ </select>
+ </div>
+
+ <div class="settings-group">
+ <label class="settings-label">文件名字号</label>
+ <select class="settings-select" id="setting-file-font-size">
+ <option value="11">11px</option>
+ <option value="12">12px</option>
+ <option value="13" selected>13px</option>
+ <option value="14">14px</option>
+ <option value="16">16px</option>
+ <option value="18">18px</option>
+ </select>
+ </div>
+ </div>
+ </div>
+ <div class="modal-footer">
+ <button class="btn btn--secondary" id="settings-reset">恢复默认</button>
+ <button class="btn btn--primary" id="settings-save">保存设置</button>
+ </div>
+ </div>
+
+</body>
+
+</html>
